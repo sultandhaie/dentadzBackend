@@ -106,15 +106,22 @@ class TreatmentController extends Controller
 
     public function stats()
     {
-        $clinicId = auth()->user()->clinic_id;
+        $clinicId = auth()->user()->clinicId;
         $total = Treatment::where('clinic_id', $clinicId)->count();
         $actifs = Treatment::where('clinic_id', $clinicId)->where('status', 'Actif')->count();
         $inactifs = Treatment::where('clinic_id', $clinicId)->where('status', 'Inactif')->count();
 
+        // For now, we don't have usage/revenue tracking in Treatment model
+        // These would need appointment/treatment relationships to calculate
         return response()->json([
-            'total' => $total,
-            'actifs' => $actifs,
-            'inactifs' => $inactifs,
+            'total_treatments' => $total,
+            'active_treatments' => $actifs,
+            'inactive_treatments' => $inactifs,
+            'used_this_month' => 0,
+            'used_change_percent' => 0,
+            'revenue' => 0,
+            'popular_treatment_name' => null,
+            'popular_treatment_percent' => 0,
         ]);
     }
 }

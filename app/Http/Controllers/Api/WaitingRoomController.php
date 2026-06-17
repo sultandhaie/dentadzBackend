@@ -49,6 +49,7 @@ class WaitingRoomController extends Controller
             'appointment_label' => 'required|string',
             'treatment' => 'required|string|max:255',
             'estimated_price' => 'nullable|numeric|min:0',
+            'promote_to_prochain' => 'nullable|boolean',
         ]);
 
         if ($validator->fails()) {
@@ -56,11 +57,28 @@ class WaitingRoomController extends Controller
         }
 
         $data = $validator->validated();
-        $data['clinic_id'] = auth()->user()->clinic_id;
+        $promote = $data['promote_to_prochain'] ?? false;
+        unset($data['promote_to_prochain']);
+
+        $clinicId = auth()->user()->clinic_id;
+        $data['clinic_id'] = $clinicId;
+
+        $existing = WaitingRoom::where('clinic_id', $clinicId)
+            ->where('patient_id', $data['patient_id'])
+            ->whereNotIn('status', ['Terminé', 'Absent'])
+            ->first();
+
+        if ($existing) {
+            if ($promote) {
+                $existing->update(['status' => 'Prochain']);
+            }
+            return response()->json($existing->load(['patient', 'appointment']), 200);
+        }
+
         $lastEntry = WaitingRoom::orderBy('queue_number', 'desc')->first();
         $data['queue_number'] = $lastEntry ? $lastEntry->queue_number + 1 : 1;
         $data['queue_code'] = 'WAIT-' . now()->format('Ymd') . '-' . str_pad($data['queue_number'], 3, '0', STR_PAD_LEFT);
-        $data['status'] = 'En attente';
+        $data['status'] = $promote ? 'Prochain' : 'En attente';
         $data['waiting_time'] = '00:00';
 
         $entry = WaitingRoom::create($data);

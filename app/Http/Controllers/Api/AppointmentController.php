@@ -54,7 +54,7 @@ class AppointmentController extends Controller
             'start_time' => 'required',
             'end_time' => 'required',
             'treatment' => 'required|string|max:255',
-            'status' => 'nullable|in:Confirmé,En attente,En consultation,Terminé,Annulé,Absent,Reporté',
+            'status' => 'nullable|in:Confirmé,En attente,Arrivé,En consultation,Terminé,Annulé,Absent,Reporté',
             'color' => 'nullable|string',
             'notes' => 'nullable|string',
             'room' => 'nullable|string',
@@ -71,6 +71,10 @@ class AppointmentController extends Controller
         $data['appointment_code'] = 'RDV-' . str_pad($nextId, 6, '0', STR_PAD_LEFT);
 
         $appointment = Appointment::create($data);
+
+        if (($data['status'] ?? '') === 'Arrivé') {
+            $this->createWaitingRoomEntry($appointment);
+        }
 
         return response()->json($appointment->load(['patient', 'dentist']), 201);
     }
@@ -89,7 +93,7 @@ class AppointmentController extends Controller
             'start_time' => 'sometimes',
             'end_time' => 'sometimes',
             'treatment' => 'sometimes|string|max:255',
-            'status' => 'nullable|in:Confirmé,En attente,En consultation,Terminé,Annulé,Absent,Reporté',
+            'status' => 'nullable|in:Confirmé,En attente,Arrivé,En consultation,Terminé,Annulé,Absent,Reporté',
             'color' => 'nullable|string',
             'notes' => 'nullable|string',
             'room' => 'nullable|string',
@@ -101,6 +105,10 @@ class AppointmentController extends Controller
 
         $appointment->update($validator->validated());
 
+        if (($validator->validated()['status'] ?? '') === 'Arrivé') {
+            $this->createWaitingRoomEntry($appointment);
+        }
+
         return response()->json($appointment->load(['patient', 'dentist']));
     }
 
@@ -108,6 +116,39 @@ class AppointmentController extends Controller
     {
         $appointment->delete();
         return response()->json(['message' => 'Appointment deleted successfully']);
+    }
+
+    private function createWaitingRoomEntry(Appointment $appointment): void
+    {
+        $clinicId = auth()->user()->clinic_id;
+        $existing = \App\Models\WaitingRoom::where('clinic_id', $clinicId)
+            ->where('appointment_id', $appointment->id)
+            ->whereNotIn('status', ['Terminé', 'Absent'])
+            ->first();
+
+        if ($existing) {
+            return;
+        }
+
+        $lastEntry = \App\Models\WaitingRoom::where('clinic_id', $clinicId)->orderBy('queue_number', 'desc')->first();
+        $queueNumber = $lastEntry ? $lastEntry->queue_number + 1 : 1;
+
+        $patient = $appointment->patient;
+        $patientName = $patient ? trim($patient->first_name . ' ' . $patient->last_name) : '';
+
+        \App\Models\WaitingRoom::create([
+            'clinic_id' => $clinicId,
+            'patient_id' => $appointment->patient_id,
+            'appointment_id' => $appointment->id,
+            'queue_number' => $queueNumber,
+            'queue_code' => 'Q-' . str_pad($queueNumber, 3, '0', STR_PAD_LEFT),
+            'appointment_time' => $appointment->start_time ?? '',
+            'appointment_label' => $patientName . ' - ' . ($appointment->treatment ?? 'Consultation'),
+            'treatment' => $appointment->treatment ?? 'Consultation',
+            'waiting_time' => '0 min',
+            'status' => 'En attente',
+            'estimated_price' => 0,
+        ]);
     }
 
     public function today()
