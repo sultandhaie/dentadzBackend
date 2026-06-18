@@ -99,13 +99,27 @@ class DashboardController extends Controller
                     })
                     ->sum('amount');
 
+                $totalAppointments = Appointment::where('clinic_id', $clinicId)
+                    ->where('dentist_id', $dentist->id)
+                    ->count();
+                $completedAppointments = Appointment::where('clinic_id', $clinicId)
+                    ->where('dentist_id', $dentist->id)
+                    ->where('status', 'Terminé')
+                    ->count();
+                $attendanceRate = $totalAppointments > 0
+                    ? round(($completedAppointments / $totalAppointments) * 100)
+                    : 0;
+                $score = $totalAppointments > 0
+                    ? min(100, round(($completedAppointments / $totalAppointments) * 100 + ($revenue / max(1, $totalAppointments)) / 1000))
+                    : 0;
+
                 return [
                     'name' => $dentist->name,
                     'role' => $dentist->specialty,
                     'patients' => $dentist->patients_count,
                     'revenue' => number_format($revenue, 0, ',', ' ') . ' DA',
-                    'rate' => '96%',
-                    'score' => 92,
+                    'rate' => $attendanceRate . '%',
+                    'score' => min(100, $score),
                 ];
             });
 

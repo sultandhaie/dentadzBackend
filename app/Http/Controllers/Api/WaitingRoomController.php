@@ -16,18 +16,28 @@ class WaitingRoomController extends Controller
         $clinicId = auth()->user()->clinic_id;
         $query = WaitingRoom::with(['patient', 'appointment'])->where('clinic_id', $clinicId);
 
+        // Always filter to today's entries
+        $query->where(function ($q) {
+            $q->whereDate('created_at', now()->toDateString())
+              ->orWhereHas('appointment', function ($q2) {
+                  $q2->whereDate('appointment_date', now()->toDateString());
+              });
+        });
+
         if ($request->filled('status')) {
             $query->where('status', $request->status);
         }
 
-        if ($request->filled('date')) {
-            $query->whereHas('appointment', function ($q) use ($request) {
-                $q->where('appointment_date', $request->date);
-            });
+        if ($request->filled('exclude_terminated')) {
+            $query->whereNotIn('status', ['Terminé', 'Absent']);
+        }
+
+        if ($request->filled('completed_only')) {
+            $query->whereIn('status', ['Terminé', 'Absent']);
         }
 
         $queue = $query->orderBy('queue_number', 'asc')
-            ->paginate($request->get('per_page', 20));
+            ->paginate($request->get('per_page', 100));
 
         return response()->json([
             'data' => $queue->items(),
@@ -172,6 +182,13 @@ class WaitingRoomController extends Controller
             'status' => 'Terminé',
         ]);
 
+        // Also mark the appointment as Terminé
+        if ($waitingRoom->appointment_id) {
+            Appointment::where('id', $waitingRoom->appointment_id)
+                ->where('status', '!=', 'Terminé')
+                ->update(['status' => 'Terminé']);
+        }
+
         // Reorder queue numbers
         $queueNumber = $waitingRoom->queue_number;
         WaitingRoom::where('queue_number', '>', $queueNumber)
@@ -202,11 +219,24 @@ class WaitingRoomController extends Controller
     public function stats()
     {
         $clinicId = auth()->user()->clinic_id;
-        $enAttente = WaitingRoom::where('clinic_id', $clinicId)->where('status', 'En attente')->count();
-        $enConsultation = WaitingRoom::where('clinic_id', $clinicId)->where('status', 'En consultation')->count();
-        $prochain = WaitingRoom::where('clinic_id', $clinicId)->where('status', 'Prochain')->count();
-        $termine = WaitingRoom::where('clinic_id', $clinicId)->where('status', 'Terminé')->count();
-        $absent = WaitingRoom::where('clinic_id', $clinicId)->where('status', 'Absent')->count();
+        $today = now()->toDateString();
+
+        $todayFilter = function ($q) use ($today) {
+            $q->whereDate('created_at', $today)
+              ->orWhereHas('appointment', function ($q2) use ($today) {
+                  $q2->whereDate('appointment_date', $today);
+              });
+        };
+
+        $base = function ($query) use ($clinicId, $todayFilter) {
+            $query->where('clinic_id', $clinicId)->where($todayFilter);
+        };
+
+        $enAttente = WaitingRoom::where('status', 'En attente')->where($base)->count();
+        $enConsultation = WaitingRoom::where('status', 'En consultation')->where($base)->count();
+        $prochain = WaitingRoom::where('status', 'Prochain')->where($base)->count();
+        $termine = WaitingRoom::where('status', 'Terminé')->where($base)->count();
+        $absent = WaitingRoom::where('status', 'Absent')->where($base)->count();
 
         return response()->json([
             'en_attente' => $enAttente,

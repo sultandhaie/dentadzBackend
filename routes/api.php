@@ -40,15 +40,12 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/treatments/stats', [TreatmentController::class, 'stats']);
     Route::apiResource('treatments', TreatmentController::class);
 
-    // Payments — admin and receptionist only for writes
+    // Payments — all authenticated roles
     Route::get('/payments/stats', [PaymentController::class, 'stats']);
-    Route::post('/payments', [PaymentController::class, 'store'])->middleware('role:admin,receptionist');
-    Route::put('/payments/{payment}', [PaymentController::class, 'update'])->middleware('role:admin,receptionist');
-    Route::delete('/payments/{payment}', [PaymentController::class, 'destroy'])->middleware('role:admin,receptionist');
-    Route::get('/payments', [PaymentController::class, 'index']);
-    Route::get('/payments/{payment}', [PaymentController::class, 'show']);
+    Route::apiResource('payments', PaymentController::class);
 
     // Prescriptions — admin and dentist only for writes
+    Route::get('/prescriptions/stats', [PrescriptionController::class, 'stats']);
     Route::post('/prescriptions', [PrescriptionController::class, 'store'])->middleware('role:admin,dentist');
     Route::put('/prescriptions/{prescription}', [PrescriptionController::class, 'update'])->middleware('role:admin,dentist');
     Route::delete('/prescriptions/{prescription}', [PrescriptionController::class, 'destroy'])->middleware('role:admin,dentist');

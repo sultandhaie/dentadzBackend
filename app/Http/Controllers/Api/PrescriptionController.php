@@ -9,6 +9,48 @@ use Illuminate\Support\Facades\Validator;
 
 class PrescriptionController extends Controller
 {
+    public function stats()
+    {
+        $clinicId = auth()->user()->clinic_id;
+        $query = Prescription::where('clinic_id', $clinicId);
+
+        $total = $query->count();
+        $delivered = (clone $query)->where('status', 'Active')->count();
+        $pending = (clone $query)->where('status', 'Brouillon')->count();
+        $expired = (clone $query)->where('status', 'Expirée')->count();
+        $cancelled = (clone $query)->where('status', 'Annulée')->count();
+
+        // Top medications
+        $allMeds = (clone $query)->pluck('medications')->filter()->implode("\n");
+        $medLines = collect(explode("\n", $allMeds))
+            ->map(fn($line) => trim(explode(' - ', $line)[0] ?? $line))
+            ->filter(fn($name) => $name !== '');
+
+        $medCounts = $medLines->countBy()->sortDesc()->take(5);
+        $totalMedCount = $medLines->count();
+        $colors = ['bg-[#0F766E]', 'bg-[#2563EB]', 'bg-[#F59E0B]', 'bg-[#7C3AED]', 'bg-[#22C55E]'];
+        $medKeys = $medCounts->keys()->values();
+        $topMedications = $medCounts->map(function ($count, $name) use ($totalMedCount, $colors, $medKeys) {
+            $index = $medKeys->search($name);
+            return [
+                'name' => $name,
+                'count' => $count,
+                'percent' => $totalMedCount > 0 ? round(($count / $totalMedCount) * 100) . '%' : '0%',
+                'color' => $colors[$index] ?? 'bg-[#0F766E]',
+            ];
+        })->values();
+
+        return response()->json([
+            'total' => $total,
+            'delivered' => $delivered,
+            'pending' => $pending,
+            'expired' => $expired,
+            'cancelled' => $cancelled,
+            'total_medications' => $totalMedCount,
+            'top_medications' => $topMedications,
+        ]);
+    }
+
     public function index(Request $request)
     {
         $clinicId = auth()->user()->clinic_id;

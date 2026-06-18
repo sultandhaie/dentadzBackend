@@ -120,35 +120,44 @@ class AppointmentController extends Controller
 
     private function createWaitingRoomEntry(Appointment $appointment): void
     {
-        $clinicId = auth()->user()->clinic_id;
-        $existing = \App\Models\WaitingRoom::where('clinic_id', $clinicId)
-            ->where('appointment_id', $appointment->id)
-            ->whereNotIn('status', ['Terminé', 'Absent'])
-            ->first();
+        try {
+            $clinicId = auth()->user()->clinic_id;
+            $existing = \App\Models\WaitingRoom::where('clinic_id', $clinicId)
+                ->where('appointment_id', $appointment->id)
+                ->whereNotIn('status', ['Terminé', 'Absent'])
+                ->first();
 
-        if ($existing) {
-            return;
+            if ($existing) {
+                return;
+            }
+
+            $lastEntry = \App\Models\WaitingRoom::where('clinic_id', $clinicId)->orderBy('queue_number', 'desc')->first();
+            $queueNumber = $lastEntry ? $lastEntry->queue_number + 1 : 1;
+
+            $patient = $appointment->patient;
+            $patientName = $patient ? trim($patient->first_name . ' ' . $patient->last_name) : 'Patient';
+
+            $startTime = $appointment->start_time;
+            if ($startTime instanceof \Carbon\Carbon) {
+                $startTime = $startTime->format('H:i');
+            }
+
+            \App\Models\WaitingRoom::create([
+                'clinic_id' => $clinicId,
+                'patient_id' => $appointment->patient_id,
+                'appointment_id' => $appointment->id,
+                'queue_number' => $queueNumber,
+                'queue_code' => 'Q-' . str_pad($queueNumber, 3, '0', STR_PAD_LEFT),
+                'appointment_time' => $startTime ?? '',
+                'appointment_label' => $patientName . ' - ' . ($appointment->treatment ?? 'Consultation'),
+                'treatment' => (string) ($appointment->treatment ?? 'Consultation'),
+                'waiting_time' => '0 min',
+                'status' => 'En attente',
+                'estimated_price' => 0,
+            ]);
+        } catch (\Exception $e) {
+            \Log::error('Failed to create waiting room entry for appointment ' . $appointment->id . ': ' . $e->getMessage());
         }
-
-        $lastEntry = \App\Models\WaitingRoom::where('clinic_id', $clinicId)->orderBy('queue_number', 'desc')->first();
-        $queueNumber = $lastEntry ? $lastEntry->queue_number + 1 : 1;
-
-        $patient = $appointment->patient;
-        $patientName = $patient ? trim($patient->first_name . ' ' . $patient->last_name) : '';
-
-        \App\Models\WaitingRoom::create([
-            'clinic_id' => $clinicId,
-            'patient_id' => $appointment->patient_id,
-            'appointment_id' => $appointment->id,
-            'queue_number' => $queueNumber,
-            'queue_code' => 'Q-' . str_pad($queueNumber, 3, '0', STR_PAD_LEFT),
-            'appointment_time' => $appointment->start_time ?? '',
-            'appointment_label' => $patientName . ' - ' . ($appointment->treatment ?? 'Consultation'),
-            'treatment' => $appointment->treatment ?? 'Consultation',
-            'waiting_time' => '0 min',
-            'status' => 'En attente',
-            'estimated_price' => 0,
-        ]);
     }
 
     public function today()
